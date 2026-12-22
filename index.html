@@ -1,0 +1,1936 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111517">
+<title>CourtCam Web</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#111517;color:#f2f5f4;--panel:#1c2225;--line:#384247;--muted:#aebdbd;--green:#a8ef79}
+*{box-sizing:border-box}
+body{margin:0}
+[hidden]{display:none!important}
+button,a.download{font:inherit;font-weight:650;border:1px solid var(--line);border-radius:8px;background:#282f33;color:inherit;padding:10px 13px;min-height:44px;cursor:pointer;text-decoration:none;text-align:center}
+button:hover:not(:disabled),a.download:hover{border-color:var(--green)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+button:disabled{opacity:.42;cursor:default}
+main{max-width:1180px;margin:auto;padding:clamp(14px,3vw,34px)}
+header,nav,.row,.footer{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+header{justify-content:space-between;margin-bottom:18px}
+h1{font-size:clamp(25px,5vw,39px);letter-spacing:-.045em;margin:0}
+h2{font-size:1rem;margin:0 0 12px}
+p{margin:0;line-height:1.5}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(275px,340px);gap:14px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px}
+.stage{position:relative;aspect-ratio:16/9;background:#101819;border-radius:9px;overflow:hidden;display:grid;place-items:center}
+.stage video,.stage canvas{position:absolute;width:100%;height:100%;object-fit:contain;inset:0}
+.stage canvas{pointer-events:none}
+.placeholder{z-index:1;text-align:center;margin:14px;color:var(--muted)}
+.source{position:absolute;z-index:2;left:10px;top:10px;font-size:.78rem;background:#111517e8;border-radius:5px;padding:5px 8px}
+.source.recording{color:#ffc1bd;background:#642527}
+.footer{margin-top:12px}
+.record{background:#923a40;border-color:#aa5056;min-width:105px}
+.accent{color:#15220e;background:var(--green);border-color:var(--green)}
+.muted,small{color:var(--muted)}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0;text-align:center}
+.summary div{padding:9px 2px;border:1px solid var(--line);border-radius:7px}
+.summary strong{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
+.controls .full{grid-column:1/-1}
+.help,.status{font-size:.85rem;margin-top:12px;color:var(--muted)}
+.status{color:#dce9df;min-height:2.6em;overflow-wrap:anywhere}
+.analysis-frame{width:100%;height:calc(100dvh - 105px);border:1px solid var(--line);border-radius:10px;background:#101517}
+@media(max-width:760px){.workspace{grid-template-columns:1fr}.panel{padding:10px}.analysis-frame{height:calc(100dvh - 124px)}}
+</style>
+<main>
+  <header>
+    <h1>CourtCam Web</h1>
+    <nav aria-label="화면 선택">
+      <button id="recordPage" class="accent" aria-pressed="true">촬영</button>
+      <button id="analysisPage" aria-pressed="false">골대 분석</button>
+    </nav>
+  </header>
+  <div id="workspace" class="workspace">
+    <section class="panel" aria-label="카메라와 녹화">
+      <div class="stage">
+        <video id="video" muted playsinline hidden></video>
+        <canvas id="overlay" aria-hidden="true" hidden></canvas>
+        <span id="source" class="source">대기</span>
+        <p id="placeholder" class="placeholder">실시간 카메라를 열거나 모의 경기를 시작하세요.</p>
+      </div>
+      <div class="footer">
+        <button id="camera">카메라 열기</button>
+        <button id="demo">모의 경기</button>
+        <button id="record" class="record" disabled>● 녹화</button>
+        <label><input id="mic" type="checkbox" checked> 마이크</label>
+        <a id="download" class="download" hidden>녹화 다운로드</a>
+      </div>
+      <p id="mediaStatus" class="status" role="status">카메라와 마이크 권한은 브라우저에서 허용합니다.</p>
+    </section>
+    <section class="panel" aria-labelledby="mountTitle">
+      <h2 id="mountTitle">회전 장비</h2>
+      <div class="row">
+        <button id="usb">USB 연결</button>
+        <span id="connection" class="muted">모의 장비</span>
+      </div>
+      <div class="summary">
+        <div><small>왼쪽 끝</small><strong id="left">—</strong></div>
+        <div><small>현재 각도</small><strong id="angle">0°</strong></div>
+        <div><small>오른쪽 끝</small><strong id="right">—</strong></div>
+      </div>
+      <div class="controls">
+        <button id="zero" class="full">현재 방향을 0°로 설정</button>
+        <button id="stepLeft">← 5°</button><button id="stepRight">5° →</button>
+        <button id="saveLeft">왼쪽 끝 저장</button><button id="saveRight">오른쪽 끝 저장</button>
+        <button id="goLeft">← 왼쪽 끝 이동</button><button id="goRight">오른쪽 끝 이동 →</button>
+        <button id="track" class="full">자동 추적 시작</button>
+      </div>
+      <p id="motorStatus" class="status" role="status"></p>
+      <p class="help">정면을 0°로 설정한 뒤 5°씩 움직여 각 반코트가 화면에 들어오는 위치를 저장하세요. 양쪽 끝을 저장하면 녹화 시작과 함께 자동 추적합니다.</p>
+    </section>
+  </div>
+  <section id="analysis" aria-label="골대 분석" hidden></section>
+</main>
+<script>
+'use strict';
+// Positions are normalized. Negative coordinates mean missing observations.
+function createDirector() {
+    let state = "WAIT", since = 0, last = 0, arrival = 0, votes = 0, seen = "", track = [];
+    function enter(next, now) {
+        state = next;
+        since = now;
+        arrival = votes = 0;
+        seen = "";
+        track = [];
+        return state;
+    }
+    return function update(action, now, ball, leftX, rightX, leftGoal, rightGoal) {
+        if (["WAIT","PAUSED","LEFT","RIGHT"].includes(action)) return enter(action,now);
+        const moving = state === "TO_LEFT" || state === "TO_RIGHT";
+        if (moving && (now-since >= 6000 || now-last >= 600)) return enter("PAUSED",now);
+        if (action !== "FRAME" || state === "PAUSED") return state;
+        if (now-last >= 600) arrival = 0;
+        last = now;
+        // A left pan shifts a stationary left rim to the right, and vice versa.
+        const left = Number.isFinite(leftGoal)
+            ? leftX >= 0 && (moving ? leftX >= leftGoal-.045 : Math.abs(leftX-leftGoal)<=.065)
+            : leftX >= 0 && leftX <= .23;
+        const right = Number.isFinite(rightGoal)
+            ? rightX >= 0 && (moving ? rightX <= rightGoal+.045 : Math.abs(rightX-rightGoal)<=.065)
+            : rightX >= .77;
+        if (moving) {
+            const toLeft = state === "TO_LEFT";
+            arrival = (toLeft ? left : right) ? arrival+1 : 0;
+            return arrival >= 3 ? enter(toLeft ? "LEFT" : "RIGHT",now) : state;
+        }
+        if (state === "WAIT") {
+            const side = left === right ? "" : left ? "LEFT" : "RIGHT";
+            if (seen !== side) { seen = side; arrival = 0; }
+            return side && ++arrival >= 4 ? enter(side,now) : state;
+        }
+        if (now-since < 900) return state;
+        const toRight = state === "LEFT", x = toRight ? ball : 1-ball;
+        const previous = track[track.length-1];
+        if (previous && (now-previous.t > 350 || (ball >= 0 && Math.abs(x-previous.x) > .28))) {
+            track = [];
+            votes = 0;
+        }
+        if (ball < 0 || ball > 1) { votes = 0; return state; }
+        track = track.filter(p => now-p.t <= 1500);
+        track.push({t:now,x:x});
+        let min = x, forward = 0, prev = track[0].x;
+        for (const p of track) {
+            min = Math.min(min,p.x);
+            if (p.x-prev > .015) forward++;
+            prev = p.x;
+        }
+        votes = x >= .70 && x-min >= .24 && forward >= 3 && now-track[0].t >= 300 ? votes+1 : 0;
+        if (votes < 3) return state;
+        if (toRight ? right : left) return enter(toRight ? "RIGHT" : "LEFT",now);
+        return enter(toRight ? "TO_RIGHT" : "TO_LEFT",now);
+    };
+}
+
+function createDetector(w,h,track=true){
+ const pitch=w+2, mask=new Uint8Array(pitch*(h+2)), queue=new Int32Array(w*h);
+ const offsets=[-pitch-1,-pitch,-pitch+1,-1,1,pitch-1,pitch,pitch+1];
+ let last=null,miss=0;
+ return pixels=>{
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const i=4*(y*w+x),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+   mask[(y+1)*pitch+x+1]=(r>85&&r-g>32&&r-b>50&&g>=b-12)?(g-b>17?2:1):0;
+  }
+  const result=[null,null,null], scores=[0,0,0];
+  for(let seed=0;seed<mask.length;seed++){
+   if(!mask[seed])continue;
+   let n=1,orange=mask[seed]===2?1:0,l=w,r=0,t=h,b=0;
+   queue[0]=seed;mask[seed]=0;
+   for(let j=0;j<n;j++){
+    const p=queue[j],x=p%pitch-1,y=Math.floor(p/pitch)-1;
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+    for(const d of offsets){
+     const k=p+d;
+     if(!mask[k])continue;
+     if(mask[k]===2)orange++;
+     mask[k]=0;queue[n++]=k;
+    }
+   }
+   const dx=r-l+1,dy=b-t+1,a=dx/dy,f=n/(dx*dy),x=(l+dx/2)/w,y=(t+dy/2)/h;
+   if(dx<5||dy<2||dx>w/3)continue;
+   let key=0,score=0;
+   if(a>=.75&&a<=1.33&&f>=.43&&f<=.92&&2*orange>=n&&dx<=w/7){
+    score=Math.sqrt(dx)/(1+3*Math.abs(1-a)+4*Math.abs(f-.75));
+    if(track&&last)score/=1+6*Math.hypot(last.x-x,last.y-y);
+   }else if(a>=2.4&&a<=24&&dx>=10&&f>=.18&&y<.75){
+    key=x<.5?1:2;score=dx*f;
+   }
+   if(score>scores[key]){scores[key]=score;result[key]={x,y,l,t,dx,dy}}
+  }
+  if(result[0]){last=result[0];miss=0}else if(++miss>=3)last=null;
+  return result;
+ };
+}
+</script>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const video = get('video'), overlay = get('overlay'), paint = overlay.getContext('2d');
+const frame = document.createElement('canvas');
+const pixels = frame.getContext('2d', {willReadFrequently: true});
+const samplePeriod = 100;
+const degrees = value => value === null ? '—' : `${value > 0 ? '+' : ''}${value}°`;
+const mediaStatus = message => { get('mediaStatus').textContent = message; };
+const motorStatus = message => { get('motorStatus').textContent = message; };
+const enable = (id, available) => { get(id).disabled = !available; };
+let mode = 'idle', stream = null, mediaOperation = false, mediaGeneration = 0;
+let recorder = null, finishing = false, recordingStarted = 0, recordingUrl = null;
+let analysisOpen = false, demoStarted = 0, lastSample = -Infinity, lastFrame = -1;
+let detector, bounds, box = null;
+let usb = null, usbBusy = false;
+let angle = 0, left = null, right = null, pending = null, tracking = false, moveId = 0;
+const director = createDirector();
+
+function resetDetection(width, height) {
+    const scale = 640 / Math.max(width, height);
+    frame.width = overlay.width = Math.max(1, Math.round(width * scale));
+    frame.height = overlay.height = Math.max(1, Math.round(height * scale));
+    bounds = {width, height};
+    detector = createDetector(frame.width, frame.height);
+    box = null;
+    lastFrame = -1;
+}
+
+function render() {
+    const recording = recorder !== null;
+    const busy = mediaOperation || finishing;
+    const calibration = !pending && !tracking && !usbBusy && mode !== 'demo';
+    get('source').textContent = finishing ? '저장 중' : recording ? '● 녹화 중' :
+        mode === 'demo' ? '모의 경기' : mode === 'camera' ? '실시간' : '대기';
+    get('source').classList.toggle('recording', recording);
+    get('placeholder').hidden = mode !== 'idle';
+    video.hidden = mode !== 'camera';
+    overlay.hidden = mode === 'idle';
+    get('camera').textContent = mode === 'camera' ? '카메라 닫기' : '카메라 열기';
+    get('demo').textContent = mode === 'demo' ? '모의 경기 종료' : '모의 경기';
+    get('record').textContent = recording ? '■ 녹화 종료' : '● 녹화';
+    enable('camera', !busy && !recording);
+    enable('demo', !busy && !recording && !usbBusy && !pending && !usb);
+    enable('record', !busy && (recording || mode === 'camera'));
+    enable('mic', !busy && !recording);
+    enable('analysisPage', !busy && !recording && !pending && !usbBusy);
+    get('connection').textContent = usbBusy ? '연결 처리 중' : usb ? 'USB 연결됨' : '모의 장비';
+    get('usb').textContent = usb ? 'USB 해제' : 'USB 연결';
+    enable('usb', !busy && !recording && !usbBusy && !pending && mode !== 'demo');
+    get('angle').textContent = pending ? `${degrees(pending.delta)} 이동 중` : degrees(angle);
+    get('left').textContent = degrees(left);
+    get('right').textContent = degrees(right);
+    enable('zero', calibration);
+    enable('stepLeft', calibration && (angle === null || angle > -90));
+    enable('stepRight', calibration && (angle === null || angle < 90));
+    enable('saveLeft', calibration && angle !== null && angle < 0);
+    enable('saveRight', calibration && angle !== null && angle > 0);
+    enable('goLeft', !usbBusy && !pending && left !== null && angle !== null);
+    enable('goRight', !usbBusy && !pending && right !== null && angle !== null);
+    enable('track', !usbBusy && (tracking || (mode !== 'idle' && angle !== null && left !== null && right !== null)));
+    get('track').textContent = tracking ? '자동 추적 종료' : '자동 추적 시작';
+}
+
+function clearPosition(position = null) {
+    if (pending) clearTimeout(pending.timer);
+    angle = position;
+    left = right = pending = null;
+    tracking = false;
+    director('WAIT', performance.now());
+}
+
+function finishMove(move, error) {
+    if (pending !== move) return;
+    clearTimeout(move.timer);
+    if (error) {
+        clearPosition();
+        motorStatus(`${error} 장비가 정지한 뒤 0°와 양쪽 끝을 다시 설정하세요.`);
+    } else {
+        pending = null;
+        angle = move.target;
+        motorStatus(move.target === null ? '이동 완료. 정면에서 0°를 설정하세요.' : `${degrees(angle)} 이동 완료`);
+        settleTracking();
+    }
+    render();
+}
+
+function moveTo(target, delta = target - angle) {
+    if (pending || usbBusy || !delta) return;
+    const move = {id: moveId = moveId % 9999 + 1, delta, target};
+    pending = move;
+    render();
+    if (!usb) {
+        move.timer = setTimeout(() => finishMove(move), Math.max(150, Math.abs(delta) * 9));
+        return;
+    }
+    move.timer = setTimeout(() => finishMove(move, '장비 완료 응답 시간 초과.'), 5000 + 150 * Math.abs(delta));
+    usb.write(new TextEncoder().encode(`MOVE ${move.id} ${delta}\n`))
+        .catch(() => finishMove(move, '이동 명령 전송 실패.'));
+}
+
+function settleTracking() {
+    if (!tracking || pending) return;
+    if (angle === left || angle === right) {
+        director(angle === left ? 'LEFT' : 'RIGHT', performance.now());
+        return;
+    }
+    moveTo(Math.abs(angle - left) <= Math.abs(angle - right) ? left : right);
+}
+
+function armTracking() {
+    if (mode === 'idle' || angle === null || left === null || right === null || usbBusy) return false;
+    tracking = true;
+    settleTracking();
+    render();
+    return true;
+}
+
+get('zero').onclick = () => {
+    if ((left !== null || right !== null) && !confirm('정면을 다시 설정하면 저장한 좌우 끝값이 지워집니다. 계속할까요?')) return;
+    clearPosition(0);
+    motorStatus('정면 0°를 설정했습니다.');
+    render();
+};
+for (const [side, label] of [[-1, 'Left'], [1, 'Right']]) {
+    get('step' + label).onclick = () => {
+        if (angle === null) moveTo(null, side * 5);
+        else moveTo(Math.max(-90, Math.min(90, angle + side * 5)));
+    };
+    get('save' + label).onclick = () => {
+        if (side < 0) left = angle;
+        else right = angle;
+        motorStatus(`${side < 0 ? '왼쪽' : '오른쪽'} 끝 ${degrees(angle)} 저장`);
+        render();
+    };
+    get('go' + label).onclick = () => {
+        const target = side < 0 ? left : right;
+        if (angle === target) settleTracking();
+        else moveTo(target);
+    };
+}
+get('track').onclick = () => {
+    if (tracking) {
+        tracking = false;
+        motorStatus(pending ? '추적 종료. 진행 중인 이동은 완료될 때까지 계속됩니다.' : '자동 추적을 종료했습니다.');
+    } else if (armTracking()) motorStatus('자동 추적을 시작했습니다.');
+    render();
+};
+
+async function openSerial() {
+    const port = await navigator.serial.requestPort();
+    await port.open({baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none'});
+    try {
+        await port.setSignals({dataTerminalReady: true, requestToSend: true});
+    } catch (error) {
+        await port.close();
+        throw error;
+    }
+    const reader = port.readable.getReader(), writer = port.writable.getWriter();
+    return {
+        device: port,
+        read: () => reader.read(),
+        write: bytes => writer.write(bytes),
+        async close() {
+            await Promise.allSettled([reader.cancel(), writer.abort()]);
+            reader.releaseLock();
+            writer.releaseLock();
+            await port.close();
+        }
+    };
+}
+
+// Chrome on Android can reach a CDC-ACM device through WebUSB when the OS permits it.
+async function openWebUsb() {
+    const device = await navigator.usb.requestDevice({filters: [{classCode: 2, subclassCode: 2}]});
+    await device.open();
+    try {
+        if (!device.configuration) await device.selectConfiguration(device.configurations[0].configurationValue);
+        const interfaces = device.configuration.interfaces;
+        const controls = interfaces.filter(iface => iface.alternates.some(alt =>
+            alt.interfaceClass === 2 && alt.interfaceSubclass === 2));
+        const data = interfaces.flatMap(iface => iface.alternates.filter(alt =>
+            alt.interfaceClass === 10 &&
+            alt.endpoints.some(ep => ep.type === 'bulk' && ep.direction === 'in') &&
+            alt.endpoints.some(ep => ep.type === 'bulk' && ep.direction === 'out')
+        ).map(alt => ({iface, alt})));
+        if (controls.length !== 1 || data.length !== 1) throw new Error('단일 CDC-ACM 포트를 찾을 수 없습니다.');
+        const control = controls[0].interfaceNumber;
+        const {iface, alt} = data[0];
+        const input = alt.endpoints.find(ep => ep.type === 'bulk' && ep.direction === 'in');
+        const output = alt.endpoints.find(ep => ep.type === 'bulk' && ep.direction === 'out');
+        await device.claimInterface(control);
+        await device.claimInterface(iface.interfaceNumber);
+        if (iface.alternate.alternateSetting !== alt.alternateSetting) {
+            await device.selectAlternateInterface(iface.interfaceNumber, alt.alternateSetting);
+        }
+        const request = (code, value) => ({
+            requestType: 'class', recipient: 'interface', request: code, value, index: control
+        });
+        const line = new DataView(new ArrayBuffer(7));
+        line.setUint32(0, 115200, true);
+        line.setUint8(6, 8);
+        const coding = await device.controlTransferOut(request(0x20, 0), line);
+        const signals = await device.controlTransferOut(request(0x22, 3));
+        if (coding.status !== 'ok' || signals.status !== 'ok') throw new Error('CDC-ACM 통신 설정에 실패했습니다.');
+        return {
+            device,
+            async read() {
+                const result = await device.transferIn(input.endpointNumber, input.packetSize);
+                if (result.status !== 'ok' || !result.data) throw new Error('USB 수신 실패');
+                return {value: result.data};
+            },
+            async write(bytes) {
+                const result = await device.transferOut(output.endpointNumber, bytes);
+                if (result.status !== 'ok' || result.bytesWritten !== bytes.length) throw new Error('USB 전송 실패');
+            },
+            close: () => device.close()
+        };
+    } catch (error) {
+        await device.close().catch(() => {});
+        throw error;
+    }
+}
+
+async function closeUsb(message) {
+    if (!usb) return;
+    const link = usb;
+    usb = null;
+    usbBusy = true;
+    clearPosition();
+    motorStatus(message);
+    render();
+    try {
+        await link.close();
+    } catch {
+        // A disconnected device may already have closed its port.
+    } finally {
+        usbBusy = false;
+        render();
+    }
+}
+
+async function listenToUsb(link) {
+    const decoder = new TextDecoder();
+    let line = '', overflow = false;
+    try {
+        while (usb === link) {
+            const {value, done} = await link.read();
+            if (usb !== link) return;
+            if (done) throw new Error('USB 연결 종료');
+            for (const char of decoder.decode(value, {stream: true})) {
+                if (char !== '\n') {
+                    if (line.length < 64) line += char;
+                    else overflow = true;
+                    continue;
+                }
+                const reply = !overflow && /^(DONE|FAIL) +(\d{1,4})$/.exec(line.trim());
+                line = '';
+                overflow = false;
+                if (reply && pending?.id === Number(reply[2])) {
+                    finishMove(pending, reply[1] === 'FAIL' ? '장비가 이동 실패를 보고했습니다.' : '');
+                }
+            }
+        }
+    } catch {
+        if (usb === link) void closeUsb('USB 통신이 끊겼습니다. 다시 연결한 뒤 0°부터 설정하세요.');
+    }
+}
+
+get('usb').onclick = async () => {
+    if (usb) {
+        await closeUsb('USB 연결을 해제했습니다. 모의 장비에서 0°부터 설정할 수 있습니다.');
+        return;
+    }
+    const useWebUsb = typeof navigator.serial?.requestPort !== 'function';
+    if (!isSecureContext || (useWebUsb && typeof navigator.usb?.requestDevice !== 'function')) {
+        motorStatus('USB 연결을 지원하는 Chrome 또는 Edge에서 HTTPS 페이지를 여세요.');
+        return;
+    }
+    usbBusy = true;
+    render();
+    try {
+        usb = await (useWebUsb ? openWebUsb() : openSerial());
+        clearPosition();
+        motorStatus('USB 연결됨. 장비를 보면서 5°씩 움직여 정면을 맞추고 0°를 설정하세요.');
+        void listenToUsb(usb);
+    } catch (error) {
+        motorStatus(error.name === 'NotFoundError' ? 'USB 장비를 선택하지 않았습니다.' :
+            'USB에 연결할 수 없습니다. 장비 종류, 케이블, 브라우저 권한을 확인하세요.' +
+            (error.name === 'Error' ? ' ' + error.message : ''));
+    } finally {
+        usbBusy = false;
+        render();
+    }
+};
+function deviceDisconnected(event) {
+    if (usb?.device === (event.port || event.device || event.target)) {
+        void closeUsb('USB 장비가 분리됐습니다. 다시 연결한 뒤 0°부터 설정하세요.');
+    }
+}
+navigator.serial?.addEventListener('disconnect', deviceDisconnected);
+navigator.usb?.addEventListener('disconnect', deviceDisconnected);
+
+function closeCamera() {
+    mediaGeneration++;
+    if (recorder) stopRecording();
+    if (mode !== 'camera') return;
+    tracking = false;
+    mode = 'idle';
+    stream?.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.pause();
+    video.srcObject = null;
+    render();
+}
+
+get('camera').onclick = async () => {
+    if (mode === 'camera') {
+        closeCamera();
+        mediaStatus('카메라를 닫았습니다.');
+        return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+        mediaStatus('카메라를 사용하려면 HTTPS로 접속하세요.');
+        return;
+    }
+    if (mode === 'demo') endDemo();
+    const generation = ++mediaGeneration;
+    mediaOperation = true;
+    mediaStatus('카메라 권한을 기다리는 중입니다.');
+    render();
+    try {
+        const capture = await navigator.mediaDevices.getUserMedia({
+            video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}},
+            audio: false
+        });
+        if (generation !== mediaGeneration) {
+            capture.getTracks().forEach(track => track.stop());
+            return;
+        }
+        stream = capture;
+        video.srcObject = capture;
+        mode = 'camera';
+        detector = null;
+        await video.play();
+        if (generation !== mediaGeneration) return;
+        capture.getVideoTracks()[0].addEventListener('ended', () => {
+            if (stream !== capture) return;
+            closeCamera();
+            mediaStatus('카메라 연결이 끊겼습니다.');
+        }, {once: true});
+        mediaStatus('카메라가 열렸습니다.');
+    } catch (error) {
+        if (generation !== mediaGeneration) return;
+        closeCamera();
+        mediaStatus(error.name === 'NotAllowedError' ? '브라우저에서 카메라 권한을 허용해 주세요.' : '카메라를 열 수 없습니다.');
+    } finally {
+        mediaOperation = false;
+        render();
+    }
+};
+
+function stopRecording() {
+    if (!recorder) return;
+    tracking = false;
+    if (recorder.state !== 'inactive') recorder.stop();
+    finishing = true;
+    render();
+}
+
+function showRecording(chunks, type) {
+    const blob = new Blob(chunks, {type});
+    if (!blob.size) return false;
+    const extension = type.includes('mp4') ? 'mp4' : type.includes('webm') ? 'webm' : type.includes('ogg') ? 'ogv' : 'video';
+    const timestamp = new Date(recordingStarted).toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    if (recordingUrl) URL.revokeObjectURL(recordingUrl);
+    recordingUrl = URL.createObjectURL(blob);
+    const link = get('download');
+    link.href = recordingUrl;
+    link.download = 'CourtCam-' + timestamp + '.' + extension;
+    link.textContent = extension.toUpperCase() + ' 다운로드';
+    link.hidden = false;
+    return true;
+}
+
+get('record').onclick = async () => {
+    if (recorder) {
+        stopRecording();
+        return;
+    }
+    if (!window.MediaRecorder) {
+        mediaStatus('이 브라우저에서 영상 녹화를 지원하지 않습니다.');
+        return;
+    }
+    if (!stream?.getVideoTracks().some(track => track.readyState === 'live')) {
+        mediaStatus('카메라를 다시 연 뒤 녹화하세요.');
+        return;
+    }
+    const generation = mediaGeneration;
+    let micStream, silent = false;
+    mediaOperation = true;
+    render();
+    try {
+        if (get('mic').checked) {
+            mediaStatus('마이크 권한을 기다리는 중입니다.');
+            try {
+                micStream = await navigator.mediaDevices.getUserMedia({audio: true});
+            } catch {
+                silent = true;
+            }
+        }
+        if (generation !== mediaGeneration) {
+            micStream?.getTracks().forEach(track => track.stop());
+            return;
+        }
+        const input = new MediaStream([...stream.getVideoTracks(), ...(micStream?.getAudioTracks() ?? [])]);
+        const types = ['video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+        let capture;
+        for (const type of [...types.filter(type => MediaRecorder.isTypeSupported(type)), '']) {
+            try {
+                capture = new MediaRecorder(input, type ? {mimeType: type} : undefined);
+                capture.start(1000);
+                break;
+            } catch {
+                capture = null;
+            }
+        }
+        if (!capture) throw new Error('지원하는 녹화 형식이 없습니다.');
+        const chunks = [];
+        let failed = false;
+        recordingStarted = Date.now();
+        capture.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        capture.onerror = () => { failed = true; stopRecording(); };
+        capture.onstop = () => {
+            micStream?.getTracks().forEach(track => track.stop());
+            recorder = null;
+            finishing = tracking = false;
+            const saved = showRecording(chunks, chunks[0]?.type || capture.mimeType || 'application/octet-stream');
+            mediaStatus(saved ? (failed ? '녹화 중 오류가 발생했습니다. 기록된 부분을 다운로드할 수 있습니다.' :
+                '녹화가 끝났습니다. 다운로드 버튼으로 영상 파일을 저장하세요.') : '저장할 영상이 생성되지 않았습니다.');
+            render();
+        };
+        recorder = capture;
+        const follows = tracking || armTracking();
+        mediaStatus((silent ? '마이크를 사용할 수 없어 소리 없이 녹화합니다. ' : '녹화 중입니다. ') +
+            (follows ? '자동 추적이 켜져 있습니다.' : '카메라 회전 없이 녹화합니다.'));
+    } catch {
+        micStream?.getTracks().forEach(track => track.stop());
+        mediaStatus('녹화를 시작할 수 없습니다.');
+    } finally {
+        mediaOperation = false;
+        render();
+    }
+};
+
+let beforeDemo;
+function endDemo() {
+    if (mode !== 'demo') return;
+    clearPosition(beforeDemo.angle);
+    ({left, right} = beforeDemo);
+    mode = 'idle';
+    motorStatus('');
+}
+
+get('demo').onclick = () => {
+    if (mode === 'demo') {
+        endDemo();
+        mediaStatus('모의 경기를 종료했습니다.');
+    } else {
+        closeCamera();
+        beforeDemo = {angle, left, right};
+        mode = 'demo';
+        demoStarted = performance.now();
+        resetDetection(640, 360);
+        left = angle = -55;
+        right = 60;
+        armTracking();
+        mediaStatus('모의 경기에서 공을 따라 좌우 구도가 바뀌는 동작을 확인하세요.');
+    }
+    render();
+};
+
+function drawDemo(now) {
+    pixels.fillStyle = '#203936';
+    pixels.fillRect(0, 0, 640, 360);
+    pixels.strokeStyle = '#779587';
+    pixels.lineWidth = 2;
+    pixels.strokeRect(24, 64, 592, 232);
+    pixels.beginPath();
+    pixels.moveTo(320, 64);
+    pixels.lineTo(320, 296);
+    pixels.stroke();
+    pixels.beginPath();
+    pixels.arc(320, 180, 52, 0, 2 * Math.PI);
+    pixels.stroke();
+    const step = Math.max(0, Math.floor((now - demoStarted) / samplePeriod)) % 160;
+    const phase = step % 80;
+    const progress = phase < 30 ? .32 + .06 * Math.sin(phase / 4) :
+        phase < 52 ? .32 + .54 * (phase - 30) / 22 : .86 - .18 * Math.min(1, (phase - 52) / 16);
+    const x = step < 80 ? progress : 1 - progress;
+    pixels.fillStyle = '#ff8123';
+    pixels.beginPath();
+    pixels.arc(x * 640, 195 + 17 * Math.sin(step * .6), 11, 0, 2 * Math.PI);
+    pixels.fill();
+}
+
+function drawSample(now) {
+    if (mode === 'demo') drawDemo(now);
+    else {
+        if (video.readyState < 2 || !video.videoWidth || !video.videoHeight || video.currentTime === lastFrame) return;
+        if (bounds?.width !== video.videoWidth || bounds?.height !== video.videoHeight || !detector) {
+            resetDetection(video.videoWidth, video.videoHeight);
+        }
+        lastFrame = video.currentTime;
+        pixels.drawImage(video, 0, 0, frame.width, frame.height);
+    }
+    [box] = detector(pixels.getImageData(0, 0, frame.width, frame.height).data);
+    paint.clearRect(0, 0, overlay.width, overlay.height);
+    if (mode === 'demo') paint.drawImage(frame, 0, 0);
+    if (box) {
+        paint.strokeStyle = '#e1fa87';
+        paint.lineWidth = 2;
+        paint.strokeRect(box.l - 2, box.t - 2, box.dx + 4, box.dy + 4);
+    }
+    if (!tracking || pending) return;
+    const decision = director('FRAME', now, box?.x ?? -1, -1, -1);
+    if (decision === 'TO_LEFT') moveTo(left);
+    if (decision === 'TO_RIGHT') moveTo(right);
+}
+
+function animate(now) {
+    requestAnimationFrame(animate);
+    if (mode === 'idle' || now - lastSample < samplePeriod) return;
+    lastSample = now;
+    drawSample(now);
+}
+
+get('analysisPage').onclick = () => {
+    if (analysisOpen) return;
+    if (mode === 'demo') endDemo();
+    closeCamera();
+    analysisOpen = true;
+    const child = document.createElement('iframe');
+    child.title = '골대 및 경기 영상 분석';
+    child.className = 'analysis-frame';
+    child.allow = 'camera';
+    child.srcdoc = get('analysisDocument').value;
+    get('analysis').replaceChildren(child);
+    updatePage();
+};
+get('recordPage').onclick = () => {
+    if (!analysisOpen) return;
+    get('analysis').replaceChildren();
+    analysisOpen = false;
+    updatePage();
+    render();
+};
+function updatePage() {
+    get('workspace').hidden = analysisOpen;
+    get('analysis').hidden = !analysisOpen;
+    for (const [id, active] of [['recordPage', !analysisOpen], ['analysisPage', analysisOpen]]) {
+        get(id).classList.toggle('accent', active);
+        get(id).setAttribute('aria-pressed', String(active));
+    }
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (recorder) stopRecording();
+    if (tracking && mode === 'camera') {
+        tracking = false;
+        render();
+    }
+});
+window.addEventListener('pagehide', () => {
+    closeCamera();
+    void closeUsb('');
+});
+render();
+requestAnimationFrame(animate);
+</script>
+<textarea id="analysisDocument" hidden>&lt;!doctype html>
+&lt;html lang="ko">&lt;meta charset="utf-8">
+&lt;meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+&lt;title>CourtCam · 검출 점검&lt;/title>
+&lt;style>
+*{box-sizing:border-box}body{margin:0;color:white;background:#091720;font:16px system-ui;display:grid;place-items:center;min-height:100svh}
+main{width:min(94vw,980px);padding:10px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:5px}
+header{padding:8px 0;font-size:14px}b{color:#62f6d1}strong{color:#ffbe54}svg{width:100%;max-height:58svh;display:block;margin:8px auto}
+button{background:#214355;border:none;padding:12px 5px;flex:1;color:white;border-radius:9px;font:bold 14px system-ui}
+nav button:nth-child(2){background:#b53147}footer{color:#99b7c7;font-size:12px;margin-top:9px}#log{font-family:monospace}
+[hidden]{display:none!important}
+#tools{font-size:14px}#tools div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0}
+#tools button,select,#play,#mode{flex:none;padding:8px;background:#214355;border:0;color:white;border-radius:7px;font-size:14px}
+#seek{flex:1;min-width:75px}input{accent-color:#5af5d0}#ballStatus{color:#ffd440}#rimStatus{color:#54ffe1}
+#screen{margin:4px auto!important;width:100%;object-fit:contain}
+@media(orientation:landscape){main{width:100%;padding:4px 12px}header{float:right;gap:12px}#screen{max-height:52svh!important}#tools div{justify-content:center}footer{margin-top:2px}}
+#hint{font-size:13px;color:#a6d6ff}button:disabled{opacity:.52}
+#tools #side1,#tools #side2{background:#17564e}#tools #cancel{background:#a73543}
+@media(orientation:landscape){#screen{max-height:45svh!important}#tools div{gap:5px;margin:3px 0}#tools button,select{padding:6px}}
+details{margin:7px 0;color:#c1dbeb;font-size:14px}summary{cursor:pointer}#angles{padding:9px;display:flex;flex-wrap:wrap;gap:7px;align-items:center;background:#112f40}
+#angles input{width:76px;font-size:16px;color:white;background:#081620;border:1px solid #56798c;border-radius:5px;padding:6px}
+#angles button{flex:none;padding:9px}#angleHistory{width:100%;color:#73f8de}
+&lt;/style>
+&lt;main>&lt;header>&lt;b>COURTCAM WEB&lt;/b>&lt;span id="state">&lt;/span>&lt;strong id="cmd">&lt;/strong>&lt;/header>
+&lt;label style="cursor:pointer;color:#a6d6ff">영상 선택&lt;input hidden id="file" type="file" accept="video/*">&lt;/label>
+&lt;button id="liveCamera">&lt;/button> &lt;button id="mode">모의 경기&lt;/button> &lt;button id="play" hidden>재생&lt;/button>
+&lt;video playsinline muted id="video" style="position:absolute;width:1px;height:1px;opacity:0">&lt;/video>
+&lt;canvas id="screen" hidden style="max-height:54svh;max-width:100%;margin:auto">&lt;/canvas>
+&lt;section hidden id="tools">
+&lt;div>&lt;button id="scan">회전 모의 탐색&lt;/button>&lt;button id="side1">왼쪽 등록&lt;/button>&lt;button id="side2">오른쪽 등록&lt;/button>
+&lt;button id="cancel" hidden>취소&lt;/button>&lt;button id="clear">초기화&lt;/button>
+&lt;span id="hint" role="status">영상 재생 중 좌우 골대를 자동으로 찾습니다.&lt;/span>&lt;/div>
+&lt;div>&lt;span id="clock">0:00.00&lt;/span>&lt;input id="seek" aria-label="영상 위치" type="range" min="0" max="1" step="0.01" value="0">&lt;button id="back">−0.1초&lt;/button>&lt;button id="next">+0.1초&lt;/button>
+&lt;select id="speed" aria-label="재생 속도">&lt;option value=".25">0.25배&lt;/option>&lt;option value=".5">0.5배&lt;/option>&lt;option value="1" selected>1배&lt;/option>&lt;/select>&lt;/div>
+&lt;div>&lt;b id="ballStatus">&lt;/b>&lt;b id="rimStatus">&lt;/b>
+&lt;label>&lt;input type="checkbox" checked id="marks">표시&lt;/label>
+&lt;label>&lt;input type="checkbox" checked id="review">검출만&lt;/label>
+&lt;select id="profile" aria-label="검출 방식">&lt;option value="gym">자동 탐색&lt;/option>&lt;option value="basic">기존 색상&lt;/option>&lt;/select>
+&lt;select id="size" aria-label="분석 해상도">&lt;option value="640">640px&lt;/option>&lt;option selected value="960">960px&lt;/option>&lt;option value="1280">1280px&lt;/option>&lt;/select>
+&lt;button id="save">장면 저장&lt;/button>
+&lt;label>&lt;input type="checkbox" id="keep">다음 영상에 골대 유지&lt;/label>&lt;/div>
+&lt;/section>
+&lt;svg viewBox="0 0 640 310">
+&lt;rect width="640" height="310" fill="#173a47" rx="16"/>
+&lt;g fill="none" stroke="#55808c" stroke-width="2">
+&lt;rect x="20" y="20" width="600" height="270"/>&lt;path d="M320 20V290"/>&lt;circle cx="320" cy="155" r="49"/>
+&lt;path d="M20 95H128V215H20M620 95H512V215H620"/>&lt;/g>
+&lt;g id="rim">&lt;rect width="57" height="8" x="-28" fill="#5af5d0"/>&lt;path d="M-20 10L-12 33H12L20 10" fill="none" stroke="white"/>&lt;/g>
+&lt;circle id="ball" r="12" fill="#ff923e" stroke="#ffc86c" stroke-width="2"/>
+&lt;/svg>
+&lt;nav>&lt;button data-action="LEFT">좌측 도착&lt;/button>&lt;button data-action="PAUSED">추가 이동 중지&lt;/button>&lt;button data-action="WAIT">자동 시작&lt;/button>&lt;button data-action="RIGHT">우측 도착&lt;/button>&lt;/nav>
+&lt;details>&lt;summary>좌우 구도 설정 · &lt;span id="angleInfo">중앙 0°&lt;/span>&lt;/summary>
+&lt;div id="angles">
+&lt;button id="applyRange">정면을 0°로 설정&lt;/button>
+&lt;button id="stepLeft">왼쪽으로 5° 회전&lt;/button>&lt;button id="stepRight">오른쪽으로 5° 회전&lt;/button>
+&lt;button id="saveLeft">왼쪽 구도 저장&lt;/button>&lt;button id="saveRight">오른쪽 구도 저장&lt;/button>
+&lt;button id="goLeft">저장한 왼쪽으로&lt;/button>&lt;button id="center">설치용 0° 이동&lt;/button>&lt;button id="goRight">저장한 오른쪽으로&lt;/button>
+&lt;button id="arm">경기 모의 제어 시작&lt;/button>
+&lt;output id="savedAngles" aria-live="polite">&lt;/output>
+&lt;output id="angleHistory">&lt;/output>
+&lt;small>좌우 반코트가 원하는 만큼 보일 때 완료된 각도를 저장하세요. 현재 모터 명령과 완료 응답은 모의 처리됩니다. 경기 중 자동 이동에는 좌우 구도만 사용합니다.&lt;/small>&lt;/div>&lt;/details>
+&lt;footer>수동 촬영 분석 · 모터 미연결　&lt;span id="log">&lt;/span>&lt;/footer>&lt;/main>
+&lt;script>// Shared by the iOS JavaScriptCore context and the offline simulation.
+// Positions are normalized. Negative coordinates mean missing observations.
+function createDirector() {
+    let state = "WAIT", since = 0, last = 0, arrival = 0, votes = 0, seen = "", track = [];
+    function enter(next, now) {
+        state = next;
+        since = now;
+        arrival = votes = 0;
+        seen = "";
+        track = [];
+        return state;
+    }
+    return function update(action, now, ball, leftX, rightX, leftGoal, rightGoal) {
+        if (["WAIT","PAUSED","LEFT","RIGHT"].includes(action)) return enter(action,now);
+        const moving = state === "TO_LEFT" || state === "TO_RIGHT";
+        if (moving &amp;&amp; (now-since >= 6000 || now-last >= 600)) return enter("PAUSED",now);
+        if (action !== "FRAME" || state === "PAUSED") return state;
+        if (now-last >= 600) arrival = 0;
+        last = now;
+        // A left pan shifts a stationary left rim to the right, and vice versa.
+        const left = Number.isFinite(leftGoal)
+            ? leftX >= 0 &amp;&amp; (moving ? leftX >= leftGoal-.045 : Math.abs(leftX-leftGoal)&lt;=.065)
+            : leftX >= 0 &amp;&amp; leftX &lt;= .23;
+        const right = Number.isFinite(rightGoal)
+            ? rightX >= 0 &amp;&amp; (moving ? rightX &lt;= rightGoal+.045 : Math.abs(rightX-rightGoal)&lt;=.065)
+            : rightX >= .77;
+        if (moving) {
+            const toLeft = state === "TO_LEFT";
+            arrival = (toLeft ? left : right) ? arrival+1 : 0;
+            return arrival >= 3 ? enter(toLeft ? "LEFT" : "RIGHT",now) : state;
+        }
+        if (state === "WAIT") {
+            const side = left === right ? "" : left ? "LEFT" : "RIGHT";
+            if (seen !== side) { seen = side; arrival = 0; }
+            return side &amp;&amp; ++arrival >= 4 ? enter(side,now) : state;
+        }
+        if (now-since &lt; 900) return state;
+        const toRight = state === "LEFT", x = toRight ? ball : 1-ball;
+        const previous = track[track.length-1];
+        if (previous &amp;&amp; (now-previous.t > 350 || (ball >= 0 &amp;&amp; Math.abs(x-previous.x) > .28))) {
+            track = [];
+            votes = 0;
+        }
+        if (ball &lt; 0 || ball > 1) { votes = 0; return state; }
+        track = track.filter(p => now-p.t &lt;= 1500);
+        track.push({t:now,x:x});
+        let min = x, forward = 0, prev = track[0].x;
+        for (const p of track) {
+            min = Math.min(min,p.x);
+            if (p.x-prev > .015) forward++;
+            prev = p.x;
+        }
+        votes = x >= .70 &amp;&amp; x-min >= .24 &amp;&amp; forward >= 3 &amp;&amp; now-track[0].t >= 300 ? votes+1 : 0;
+        if (votes &lt; 3) return state;
+        if (toRight ? right : left) return enter(toRight ? "RIGHT" : "LEFT",now);
+        return enter(toRight ? "TO_RIGHT" : "TO_LEFT",now);
+    };
+}
+
+function demoFrame(step) {
+    const right = step%160 >= 80, i = step%80;
+    const x = i&lt;30 ? .32+.06*Math.sin(i/4) : i&lt;52 ? .32+.54*(i-30)/22 : .86-.18*Math.min(1,(i-52)/16);
+    const rim = i>=52 &amp;&amp; i&lt;66 ? -1 : right !== (i>=66) ? .885 : .115;
+    return [right ? 1-x : x, .54+.06*Math.sin(step*.6), rim];
+}
+
+// Relative rotation, in degrees. Positive is right. No packet encoding here.
+// A write acknowledgement alone is not evidence of completed motion.
+function createPanAxis(minimum=-90,maximum=90){
+    if(!Number.isFinite(minimum)||!Number.isFinite(maximum)||minimum>=maximum||minimum&lt; -90||maximum>90)
+        throw RangeError("Invalid travel range");
+    let current=null, pending=null, serial=0;
+    const valid=x=>Number.isFinite(x)&amp;&amp;x>=minimum&amp;&amp;x&lt;=maximum;
+    function invalidate(){current=null;pending=null}
+    function sync(measured){
+        if(pending||!valid(measured))return false;
+        current=measured;
+        return true;
+    }
+    function move(goal,step=Infinity){
+        if(current===null||pending||!valid(goal)||goal===current||!(step>0))return null;
+        const delta=goal-current;
+        const degrees=Math.sign(delta)*Math.min(Math.abs(delta),step);
+        pending=Object.freeze({id:++serial,from:current,to:Math.abs(delta)&lt;=step?goal:current+degrees,degrees});
+        return pending;
+    }
+    function complete(id){
+        if(!pending||pending.id!==id)return false;
+        current=pending.to;
+        pending=null;
+        return true;
+    }
+    return {move,sync,complete,invalidate,get current(){return current},get pending(){return pending}};
+}
+
+// Transport completes only on a motion-done event. A write acknowledgement
+// is not sufficient. Uncertain motion invalidates the reference position.
+function createMotorController(axis, transport, onChange, onFault){
+    function losePosition(){
+        axis.invalidate();
+        onFault();
+    }
+    function request(goal,step,onComplete){
+        const move=axis.move(goal,step);
+        if(!move)return false;
+        onChange();
+        try{
+            transport(move,{
+                completed(){
+                    if(!axis.complete(move.id))return;
+                    onChange(move);
+                    if(onComplete)onComplete();
+                },
+                failed(){
+                    if(axis.pending?.id===move.id)losePosition();
+                }
+            });
+        }catch{
+            if(axis.pending?.id===move.id)losePosition();
+            return false;
+        }
+        return true;
+    }
+    return {request,losePosition};
+}
+&lt;/script>&lt;script>
+const get=id=>document.getElementById(id), run=createDirector();
+let step=0,prev='',events=[];
+const axis=createPanAxis(), endpoints=[null,null,null];
+let historyAngles=[], matchArmed=false;
+const motor=createMotorController(axis,
+ (move, events)=>setTimeout(events.completed,Math.max(150,Math.abs(move.degrees)*9)),
+ motorChanged,
+ ()=>{
+  endpoints[1]=endpoints[2]=null;
+  stopScan();disarmMatch();
+  get('angleHistory').textContent='위치 미확인 · 정면 0°를 다시 설정하세요.';
+ });
+const degrees=x=>(x>0?'+':'')+Number(x.toFixed(3))+'°';
+function renderAxis(){
+ const busy=!!axis.pending||scan.active;
+ const adjusting=busy||matchArmed;
+ const unavailable=adjusting||axis.current===null;
+ get('applyRange').disabled=adjusting;
+ for(const id of ['stepLeft','stepRight','center'])get(id).disabled=unavailable;
+ get('scan').disabled=matchArmed||axis.current===null||!!axis.pending&amp;&amp;!scan.active;
+ get('saveLeft').disabled=unavailable||axis.current>=0;
+ get('saveRight').disabled=unavailable||axis.current&lt;=0;
+ get('goLeft').disabled=unavailable||endpoints[1]===null;
+ get('goRight').disabled=unavailable||endpoints[2]===null;
+ get('arm').disabled=busy&amp;&amp;!matchArmed;
+ get('arm').textContent=matchArmed?'경기 모의 제어 종료':'경기 모의 제어 시작';
+ get('angleInfo').textContent=axis.current===null?'위치 미확인':
+  '완료 위치 '+degrees(axis.current)+(axis.pending?' · 이동 중 '+degrees(axis.pending.degrees):'');
+ get('savedAngles').textContent=[1,2].map(i=>sideName(i)+' '+(endpoints[i]===null?'미저장':degrees(endpoints[i]))).join(' · ');
+ get('angleHistory').textContent=historyAngles.slice(-4).join('   |   ');
+}
+function configureAxis(){
+ if(axis.pending||scan.active||matchArmed)return;
+ endpoints[1]=endpoints[2]=null;
+ axis.sync(0);historyAngles=[];
+ disarmMatch();
+}
+function motorChanged(move){
+ if(move){
+  historyAngles.push(degrees(move.from)+' → '+degrees(move.to)+' (명령 '+degrees(move.degrees)+')');
+  if(historyAngles.length>5)historyAngles.shift();
+  if(get('cmd').textContent==='완료 대기')get('cmd').textContent='STOP';
+ }
+ renderAxis();
+}
+get('applyRange').onclick=configureAxis;
+function disarmMatch(){
+ matchArmed=false;
+ show(run('PAUSED',performance.now()));
+ renderAxis();
+}
+function calibrationMove(goal,stepSize){
+ if(matchArmed||scan.active)return;
+ disarmMatch();
+ motor.request(goal,stepSize);
+}
+function saveEndpoint(side){
+ const angle=axis.current;
+ if(angle===null||axis.pending||scan.active||matchArmed||(side===1?angle>=0:angle&lt;=0))return;
+ disarmMatch();
+ endpoints[side]=angle;
+ const hoop=boxes[side];
+ if(refs[side]&amp;&amp;hoop&amp;&amp;!hoop.estimated&amp;&amp;!hoop.tentative)refs[side].target=hoop.x;
+ renderAxis();
+}
+get('stepLeft').onclick=()=>calibrationMove(-90,5);
+get('stepRight').onclick=()=>calibrationMove(90,5);
+get('saveLeft').onclick=()=>saveEndpoint(1);
+get('saveRight').onclick=()=>saveEndpoint(2);
+get('goLeft').onclick=()=>calibrationMove(endpoints[1]);
+get('goRight').onclick=()=>calibrationMove(endpoints[2]);
+get('center').onclick=()=>calibrationMove(0);
+get('arm').onclick=()=>setMatch(!matchArmed);
+function setMatch(enable){
+ if(!enable){disarmMatch();return}
+ if(!url||video.paused||video.readyState&lt;2||
+    endpoints[1]===null||endpoints[2]===null||axis.pending||scan.active){
+  get('angleHistory').textContent='분석 화면을 재생하고 양쪽 구도 각도를 저장하세요.';
+  return;
+ }
+ const side=axis.current===endpoints[1]?'LEFT':axis.current===endpoints[2]?'RIGHT':null;
+ if(!side){
+  get('angleHistory').textContent='먼저 저장한 왼쪽 또는 오른쪽 구도로 이동하세요.';
+  return;
+ }
+ matchArmed=true;
+ get('review').checked=false;
+ document.querySelector('nav').hidden=false;
+ get('log').hidden=false;
+ show(run(side,performance.now()));
+ renderAxis();
+}
+function show(s){
+ pan=s;
+ const c=s==='TO_LEFT'?'LEFT':s==='TO_RIGHT'?'RIGHT':'STOP';
+ get('state').textContent=({TO_LEFT:'← 좌회전',TO_RIGHT:'우회전 →',WAIT:'구도 탐색',PAUSED:'정지 유지',LEFT:'좌측 유지',RIGHT:'우측 유지'})[s];
+ get('cmd').textContent=c==='STOP'&amp;&amp;axis.pending?'완료 대기':c;
+ if(c!==prev){events.push(c);prev=c;get('log').textContent=events.slice(-5).join(' → ')}
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ stopScan();
+ if(url&amp;&amp;b.dataset.action==='WAIT'){setMatch(true);return}
+ if(url&amp;&amp;b.dataset.action==='PAUSED'){disarmMatch();return}
+ if(b.dataset.action==='WAIT')step=0;
+ show(run(b.dataset.action,performance.now()));
+});
+function createDetector(w,h,track=true){
+ const pitch=w+2, mask=new Uint8Array(pitch*(h+2)), queue=new Int32Array(w*h);
+ const offsets=[-pitch-1,-pitch,-pitch+1,-1,1,pitch-1,pitch,pitch+1];
+ let last=null,miss=0;
+ return pixels=>{
+  for(let y=0;y&lt;h;y++)for(let x=0;x&lt;w;x++){
+   const i=4*(y*w+x),r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+   mask[(y+1)*pitch+x+1]=(r>85&amp;&amp;r-g>32&amp;&amp;r-b>50&amp;&amp;g>=b-12)?(g-b>17?2:1):0;
+  }
+  const result=[null,null,null], scores=[0,0,0];
+  for(let seed=0;seed&lt;mask.length;seed++){
+   if(!mask[seed])continue;
+   let n=1,orange=mask[seed]===2?1:0,l=w,r=0,t=h,b=0;
+   queue[0]=seed;mask[seed]=0;
+   for(let j=0;j&lt;n;j++){
+    const p=queue[j],x=p%pitch-1,y=Math.floor(p/pitch)-1;
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+    for(const d of offsets){
+     const k=p+d;
+     if(!mask[k])continue;
+     if(mask[k]===2)orange++;
+     mask[k]=0;queue[n++]=k;
+    }
+   }
+   const dx=r-l+1,dy=b-t+1,a=dx/dy,f=n/(dx*dy),x=(l+dx/2)/w,y=(t+dy/2)/h;
+   if(dx&lt;5||dy&lt;2||dx>w/3)continue;
+   let key=0,score=0;
+   if(a>=.75&amp;&amp;a&lt;=1.33&amp;&amp;f>=.43&amp;&amp;f&lt;=.92&amp;&amp;2*orange>=n&amp;&amp;dx&lt;=w/7){
+    score=Math.sqrt(dx)/(1+3*Math.abs(1-a)+4*Math.abs(f-.75));
+    if(track&amp;&amp;last)score/=1+6*Math.hypot(last.x-x,last.y-y);
+   }else if(a>=2.4&amp;&amp;a&lt;=24&amp;&amp;dx>=10&amp;&amp;f>=.18&amp;&amp;y&lt;.75){
+    key=x&lt;.5?1:2;score=dx*f;
+   }
+   if(score>scores[key]){scores[key]=score;result[key]={x,y,l,t,dx,dy}}
+  }
+  if(result[0]){last=result[0];miss=0}else if(++miss>=3)last=null;
+  return result;
+ };
+}
+// Compare only the backboard, rim and the short net region below it.
+// Rows above the selected backboard never enter the template.
+function boardFeatures(p,w,h,left,top,width,height,rx,ry){
+ const values=new Float32Array(222);
+ let index=0;
+ function patch(x,y,bw,bh,nx,ny){
+  const start=index;
+  let sum=0,sq=0;
+  for(let j=0;j&lt;ny;j++)for(let i=0;i&lt;nx;i++){
+   let v=0;
+   for(let a=.25;a&lt;1;a+=.5)for(let b=.25;b&lt;1;b+=.5){
+    const u=Math.max(0,Math.min(w-1,Math.floor(x+(i+a)*bw/nx)));
+    const t=Math.max(0,Math.min(h-1,Math.floor(y+(j+b)*bh/ny)));
+    const k=(t*w+u)*4;
+    v+=(p[k]+2*p[k+1]+p[k+2])/16;
+   }
+   values[index++]=v;sum+=v;sq+=v*v;
+  }
+  const n=nx*ny,mean=sum/n,sd=Math.sqrt(Math.max(36,sq/n-mean*mean));
+  for(let j=start;j&lt;index;j++)values[j]=(values[j]-mean)/sd;
+  return sd;
+ }
+ const contrast=patch(left,top,width,height,16,12);
+ const net=patch(rx-width*.15,ry,width*.30,height*.39,6,5);
+ return {values,contrast,net};
+}
+function learnHoop(p,w,h,points){
+ const [[l,t],[r,b],[x,y]]=points,dx=r-l,dy=b-t;
+ if(dx&lt;20||dy&lt;13||dx/dy&lt;.8||dx/dy>3.3||x&lt;l||x>r||y&lt;t+dy*.36||y>b+dy*.32)
+  throw Error('백보드 모서리와 림 중심을 다시 지정하세요.');
+ const features=boardFeatures(p,w,h,l,t,dx,dy,x,y);
+ if(features.contrast&lt;10)throw Error('윤곽이 선명한 장면을 선택하세요.');
+ return {dx:dx/w,dy:dy/h,fx:(x-l)/dx,fy:(y-t)/dy,level:y/h,target:x/w,features};
+}
+// When a player interrupts the rim, search near the calibrated height for
+// the board itself. A coarse match only proposes positions for full scoring.
+function proposeBoards(p,w,h,ref){
+ const proposals=[];
+ for(const scale of [1,1.12,.9]){
+  const bw=ref.dx*w*scale,bh=ref.dy*h*scale;
+  const step=Math.max(2,Math.round(bw/19));
+  const offsets=[],weights=[];
+  for(let j=0;j&lt;9;j++)for(let i=j%3;i&lt;16;i+=3){
+   offsets.push(4*(Math.floor((j+.5)*bh/12)*w+Math.floor((i+.5)*bw/16))+1);
+   weights.push(ref.features.values[j*16+i]);
+  }
+  let best=null;
+  const y0=Math.max(0,Math.round((ref.level-.09)*h-ref.fy*bh));
+  const y1=Math.min(h-bh,(ref.level+.09)*h-ref.fy*bh);
+  const count=weights.length,avg=weights.reduce((a,b)=>a+b,0)/count;
+  for(let k=0;k&lt;count;k++)weights[k]-=avg;
+  for(let t=y0;t&lt;=y1;t+=step)for(let l=0;l&lt;=w-bw;l+=step){
+   const base=(t*w+l)*4;
+   let sum=0,sq=0,cross=0;
+   for(let k=0;k&lt;count;k++){
+    const v=p[base+offsets[k]];
+    sum+=v;sq+=v*v;cross+=v*weights[k];
+   }
+   const score=cross/Math.sqrt(Math.max(144*count*count,sq*count-sum*sum));
+   if(score>.57&amp;&amp;(!best||score>best.score)){
+    const x=l+ref.fx*bw,y=t+ref.fy*bh;
+    best={score,x:x/w,y:y/h,l:x-bw*.15,t:y-bh*.065,dx:bw*.30,dy:bh*.13,estimated:true};
+   }
+  }
+  if(best)proposals.push(best);
+ }
+ return proposals;
+}
+function matchHoops(p,w,h,refs,candidates,recover=true){
+ const found=[null,null,null],scores=refs[1]||refs[2]?[0,.68,.68]:[0,.53,.53],unit=w/960;
+ const selected=refs[1]||refs[2];
+ for(const c of candidates){
+  const x=c.x*w,y=c.y*h;
+ if(!selected){
+   // Unlabelled suggestions need a horizontal rim plus board contrast and net texture.
+   const bw=c.dx*3,bh=bw*.73;
+   if(y&lt;bh*.8||c.dx&lt;10*unit||c.dx>65*unit||c.dx/c.dy&lt;1.8)continue;
+   const f=boardFeatures(p,w,h,x-bw/2,y-bh*.8,bw,bh,x,y);
+   const i=c.x&lt;.5?1:2,score=(f.contrast+Math.min(35,f.net))/100;
+   if(f.contrast>22&amp;&amp;f.net>8&amp;&amp;score>scores[i]){scores[i]=score;found[i]=c}
+   continue;
+  }
+  const options=[];
+  for(const side of [1,2]){
+   const ref=refs[side];if(!ref)continue;
+   const width=ref.dx*w,height=ref.dy*h;
+   if(c.dx&lt;width*.12||c.dx>width*.69||c.dy>height*.52)continue;
+   let best=0,board=null;
+   for(const scale of [1,.93,1.08,.84,1.18]){
+    const bw=width*scale,bh=height*scale;
+    const shifts=c.estimated?[0,-.024,.024,-.05,.05]:[0,-.045,.045];
+    for(const ox of shifts)for(const oy of (c.estimated?shifts:[0,-.055,.055])){
+     const l=x-bw*(ref.fx+ox),t=y-bh*(ref.fy+oy);
+     if(l&lt; -bw*.1||t&lt;0||l+bw>w+bw*.1||t+bh>h)continue;
+     const f=boardFeatures(p,w,h,l,t,bw,bh,x,y);
+     let boardSum=0,netSum=0;
+     for(let k=0;k&lt;192;k++)boardSum+=f.values[k]*ref.features.values[k];
+     for(let k=192;k&lt;222;k++)netSum+=f.values[k]*ref.features.values[k];
+     let score=.90*boardSum/192+.10*netSum/30;
+     if(c.estimated){
+      // Compare the unobstructed upper two thirds independently.
+      let a=0,b=0,aa=0,bb=0,ab=0;
+      for(let k=0;k&lt;128;k++){
+       const u=f.values[k],v=ref.features.values[k];
+       a+=u;b+=v;aa+=u*u;bb+=v*v;ab+=u*v;
+      }
+      const upper=(128*ab-a*b)/Math.sqrt(Math.max(1,(128*aa-a*a)*(128*bb-b*b)));
+      if(score>.32)score=Math.max(score,upper-.10);
+     }
+     if(score>best){best=score;board={l,t,dx:bw,dy:bh}}
+    }
+   }
+   options.push({side,score:best,board});
+  }
+  options.sort((a,b)=>b.score-a.score);
+  const top=options[0];
+  if(!top||top.score&lt;scores[top.side]||(options[1]&amp;&amp;top.score-options[1].score&lt;.07))continue;
+  scores[top.side]=top.score;
+  found[top.side]={...c,...top};
+ }
+ if(recover&amp;&amp;!found[1]&amp;&amp;!found[2]&amp;&amp;refs.some(r=>r?.alternate)){
+  const alternate=refs.map(r=>r?.alternate||r);
+  const alt=matchHoops(p,w,h,alternate,candidates,false);
+  if(alt[1]||alt[2])return alt;
+ }
+ if(selected&amp;&amp;recover&amp;&amp;!found[1]&amp;&amp;!found[2]){
+  const proposals=[];
+  for(const r of refs)if(r)proposals.push(...proposeBoards(p,w,h,r));
+  return matchHoops(p,w,h,refs,proposals,false);
+ }
+ return found;
+}
+// Score two upright edges and sloped horizontal borders around a red rim.
+function locateBoard(p,w,h,c){
+ const x=c.x*w,y=c.y*h,u=w/960;
+ if(c.y>.43||c.y&lt;.09||c.dx&lt;13*u||c.dx>53*u||c.dy/c.dx>.62)return null;
+ const limit=Math.min(132*u,c.dx*5.5);
+ const left=[],right=[];
+ const at=(x,y)=>p[4*(Math.round(y)*w+Math.round(x))+1];
+ const gap=Math.max(2,Math.round(u*3));
+ for(let i=Math.round(c.dx*.73);i&lt;limit*.75;i++){
+  for(const dir of [-1,1]){
+   const a=Math.round(x+dir*i);
+   if(a&lt;gap||a>=w-gap)continue;
+   let edge=0;
+   for(let j=0;j&lt;12;j++){
+    const v=Math.round(y-j*Math.min(c.dx*.13,3.7*u));
+    const mid=at(a,v);
+    edge+=Math.min(100,Math.max(Math.abs(mid-at(a-gap,v)),Math.abs(mid-at(a+gap,v))));
+   }
+   if(edge>340)(dir&lt;0?left:right).push({a,edge:edge/12});
+  }
+ }
+ function peaks(list){
+  const result=[];
+  for(const e of list.sort((a,b)=>b.edge-a.edge)){
+   if(result.every(v=>Math.abs(v.a-e.a)>4*u))result.push(e);
+   if(result.length>=4)break;
+  }
+  return result;
+ }
+ let best=null;
+ const rhs=peaks(right);
+ for(const L of peaks(left))for(const R of rhs){
+  const bw=R.a-L.a,f=(x-L.a)/bw;
+  if(bw&lt;Math.max(42*u,2.15*c.dx)||bw>limit||f&lt;.29||f>.71)continue;
+  const side=f>.53?1:f&lt;.47?2:c.x&lt;.38?1:c.x>.62?2:0;
+  if(!side||(side===1&amp;&amp;c.x>.55)||(side===2&amp;&amp;c.x&lt;.45))continue;
+  const slope=side===1?.105:-.15;
+  function stripe(v){
+   let total=0;
+   for(let k=1;k&lt;=16;k++){
+    const a=L.a+k*bw/17,b=v+(a-x)*slope;
+    if(b&lt;gap||b>=h-gap)return 0;
+    const mid=at(a,b);
+    total+=Math.min(100,Math.max(Math.abs(mid-at(a,b-gap)),Math.abs(mid-at(a,b+gap))));
+   }
+   return total/16;
+  }
+  let top=0,t=0,bottom=0;
+  for(let v=y-.72*bw;v&lt;y-.43*bw;v+=1.5*u){
+   const strength=stripe(v);
+   if(strength>top){top=strength;t=v}
+  }
+  for(let v=y+.035*bw;v&lt;y+.19*bw;v+=1.5*u)bottom=Math.max(bottom,stripe(v));
+  const edge=(L.edge+R.edge+top+bottom)/4;
+  const score=edge-70*Math.abs(Math.abs(f-.5)-.115);
+  if(bw&lt;56*u||top&lt;23||bottom&lt;22||t&lt;0||score&lt;69||score&lt;=(best?.quality||0))continue;
+  const bh=y-t+.13*bw;
+  best={...c,side,quality:score,board:{l:L.a,t,dx:bw,dy:bh}};
+ }
+ return best;
+}
+function discover(p,w,h,candidates){
+ const choices=candidates.map(c=>locateBoard(p,w,h,c)).filter(Boolean).sort((a,b)=>b.quality-a.quality);
+ return choices[0]||null;
+}
+
+function createRegistration(refs){
+ let last=null,count=0,peak=null,stamp=-1;
+ function clear(){last=null;count=0;peak=null;stamp=-1}
+ function observe(p,w,h,b,now){
+  if(!b||b.quality&lt;77){clear();return null}
+  const side=b.side,prev=refs[side],q=b.board;
+  if(prev&amp;&amp;!prev.auto){clear();return null}
+  if(!last||now-stamp>550||now&lt;=stamp||last.side!==side||
+    Math.abs(b.x-last.x)>.023||Math.abs(b.y-last.y)>.018||
+    Math.abs(q.dx/last.board.dx-1)>.12)clear();
+  last=b;stamp=now;count++;
+  if(!peak||peak.quality&lt;b.quality){
+   try{
+    const ref=learnHoop(p,w,h,[[q.l,q.t],[q.l+q.dx,q.t+q.dy],[w*b.x,h*b.y]]);
+    peak={...ref,auto:true,quality:b.quality};
+   }catch{clear();return null}
+  }
+  if(count&lt;4)return null;
+  // Guard against learning the same physical hoop twice.
+  const other=refs[3-side];
+  if(other&amp;&amp;matchHoops(p,w,h,[null,other], [b],false)[1])return null;
+  if(prev){
+   // An additional perspective can improve recognition, but never move the limit.
+   const alternate=Math.abs(peak.target-prev.target)>.08;
+   const baseline=alternate?prev.alternate:prev;
+   if(baseline&amp;&amp;peak.quality&lt;baseline.quality+1.5)return null;
+   const matches=matchHoops(p,w,h,refs,[b],false)[side];
+   if(!matches)return null;
+   if(alternate)prev.alternate=peak;
+   else refs[side]={...peak,target:prev.target,alternate:prev.alternate};
+  }else refs[side]=peak;
+  clear();
+  return prev?'improved':'registered';
+ }
+ return {clear,observe};
+}
+
+// Simulated pan search. The recorded video determines which view arrives.
+// Motion is never issued from the diagnostic view.
+function createScan(){
+ let target=0,started=0,last=0,holding=false;
+ function cancel(){target=0;holding=false}
+ function tick(now){
+  if(target&amp;&amp;(now-started>=15000||now-last>=600))cancel();
+  return target&amp;&amp;!holding?(target===1?'TO_LEFT':'TO_RIGHT'):'PAUSED';
+ }
+ function start(refs,now,b){
+  target=b&amp;&amp;!refs[b.side]?b.side:!refs[1]?1:!refs[2]?2:0;
+  started=last=now;holding=!!target&amp;&amp;b?.side===target;
+ }
+ function observe(refs,b,now){
+  tick(now);
+  if(!target)return 'PAUSED';
+  last=now;
+  if(b?.side===target)holding=true;
+  if(refs[target]){
+   const other=3-target;
+   if(refs[other])cancel();
+   else{target=other;holding=false;started=now}
+   return 'PAUSED';
+  }
+  return tick(now);
+ }
+ return {cancel,tick,start,observe,get target(){return target},get active(){return target!==0},get waiting(){return holding}};
+}
+
+function createGymDetector(w,h,refs=[],automatic=false){
+ // Calibrated gym profile. Scale thresholds from a 960px-wide landscape frame.
+ if(w&lt;120||h&lt;90)return ()=>[null,null,null];
+ const s=w/960,pitch=w+2, mask=new Uint8Array(pitch*(h+2)),q=new Int32Array(w*h);
+ const offsets=[-pitch-1,-pitch,-pitch+1,-1,1,pitch-1,pitch,pitch+1];
+ let previous=null;
+ return p=>{
+  const candidates=[];
+  for(let y=0;y&lt;h*.69;y++)for(let x=0;x&lt;w;x++){
+   const i=4*(y*w+x),r=p[i],g=p[i+1],b=p[i+2];
+
+   mask[(y+1)*pitch+x+1]=r>52&amp;&amp;r&lt;227&amp;&amp;r-g>=16&amp;&amp;r-b>=8&amp;&amp;g-b&lt;21&amp;&amp;g-b>=-18?1:0;
+  }
+  for(let seed=0;seed&lt;mask.length;seed++){
+   if(!mask[seed])continue;
+   q[0]=seed;mask[seed]=0;
+   let n=1,l=w,r=0,t=h,b=0;
+   for(let j=0;j&lt;n;j++){
+    const v=q[j],x=v%pitch-1,y=Math.floor(v/pitch)-1;
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+    for(let i=0;i&lt;8;i++){const z=v+offsets[i];if(mask[z]){mask[z]=0;q[n++]=z}}
+   }
+   if(n&lt;12*s*s)continue;
+   const dx=r-l+1,dy=b-t+1,a=dx/dy,f=n/(dx*dy),X=l+dx/2,Y=t+dy/2,x=X/w,y=Y/h;
+   const box={l,t,dx,dy,x,y};
+   if(a>=1.42&amp;&amp;a&lt;=15&amp;&amp;f>.23&amp;&amp;dx>=6*s&amp;&amp;dx&lt;=90*s&amp;&amp;dy>=2*s&amp;&amp;y>.08&amp;&amp;y&lt;.66)
+    candidates.push(box);
+  }
+  const out=automatic&amp;&amp;!refs[1]&amp;&amp;!refs[2]?[null,null,null]:matchHoops(p,w,h,refs,candidates);
+  if(automatic){
+   out.candidate=discover(p,w,h,candidates);
+   const c=out.candidate;
+   if(c&amp;&amp;!refs[c.side]&amp;&amp;!(out[3-c.side]&amp;&amp;Math.abs(out[3-c.side].x-c.x)&lt;.05))
+    out[c.side]={...c,tentative:true};
+  }
+  const hoop=out.slice(1).find(b=>b&amp;&amp;!b.estimated);
+  // A reddish brown ball close to players can touch clothing or hands.
+  let near=342;
+  for(let y=Math.floor(h*.36);y&lt;h*.69;y+=2){
+   for(let x=Math.ceil(21*s);x&lt;w-21*s;x+=2){
+    const k=(y*w+x)*4, red=p[k]-p[k+1];
+    if(y&lt;h*.425 &amp;&amp; !(hoop &amp;&amp; Math.abs(x-hoop.x*w)&lt;50*s))continue;
+    if(red&lt;27||red>80||p[k]&lt;65||p[k]>180||Math.abs(p[k+1]-p[k+2]+3)>12)continue;
+    for(const radius of [6,9,12]){
+     const d=Math.max(1,Math.round(radius*s)),m=Math.round(d*.7);
+     let total=0,good=0,changed=0;
+     for(const delta of [0,m,-m,m*w,-m*w]){
+      const u=k+delta*4;
+      const diff=p[u]-p[u+1];
+      if(previous &amp;&amp; diff-previous[u]+previous[u+1]>14)changed++;
+      if(diff>23&amp;&amp;diff&lt;86&amp;&amp;p[u]&lt;190&amp;&amp;Math.abs(p[u+1]-p[u+2]+3)&lt;14){good++;total+=diff}
+     }
+     if(good&lt;4 || (previous&amp;&amp;changed&lt;3) || (y&lt;h*.425 &amp;&amp; y&lt;h*.37+10*s))continue;
+     let clear=0;
+     for(const delta of [d*w+d,d*w-d,-d*w+d,-d*w-d,d+m,-d-m,(d+m)*w,-(d+m)*w]){
+      const u=k+delta*4;
+      if(p[u]-p[u+1]&lt;20)clear++;
+     }
+     const score=total+clear*22+(changed>=4?22:0);
+     if(score>near&amp;&amp;clear>=4){near=score;out[0]={x:x/w,y:y/h,l:x-d,t:y-d,dx:2*d,dy:2*d}}
+    }
+   }
+  }
+  // Search for a compact, dark ball against a bright wall during a shot.
+  let best=1780;
+  const radius=Math.round(6*s),d=Math.round(9*s),m=Math.round(.72*d);
+  const ring=[d,-d,d*w,-d*w,m*w+m,m*w-m,-m*w+m,-m*w-m];
+  for(let y=Math.max(d,Math.floor(h*.09));y&lt;h*.46;y+=2){
+   for(let x=d;x&lt;w-d;x+=2){
+    const k=(y*w+x)*4;
+    if(p[k+1]>144||p[k]-p[k+1]>88||p[k]-p[k+1]&lt;8||p[k+1]-p[k+2]>11||p[k+2]-p[k+1]>22)continue;
+    if(y>h*.40&amp;&amp;(!hoop||Math.abs(x-hoop.x*w)>30*s||y-hoop.y*h>49*s))continue;
+    let hits=0,gain=0;
+    for(const delta of ring){
+     const level=p[k+4*delta+1];
+     if(level>148&amp;&amp;level-p[k+1]>45)hits++;
+     gain+=Math.min(120,level-p[k+1]);
+    }
+    if(hits&lt;6&amp;&amp;!previous)continue;
+    const rim=hoop;
+    if(rim&amp;&amp;Math.abs(x-rim.x*w)&lt;21*s&amp;&amp;Math.abs(y-rim.y*h)&lt;11*s)continue;
+    const inner=Math.max(2,Math.round(3*s));
+    // Highly saturated light sources can resemble a moving ball.
+    let core=0,saturated=false;
+    for(const v of [inner,-inner,inner*w,-inner*w]){
+     const u=k+v*4;
+     if(p[u]-p[u+1]>95)saturated=true;
+     if(p[u+1]&lt;150&amp;&amp;p[u]-p[u+1]>6)core++;
+    }
+    if(core&lt;3||saturated)continue;
+    for(const step of ring){
+     const u=k+4*step;
+     if(p[u]-p[u+1]>95){saturated=true;break}
+    }
+    if(saturated)continue;
+    let score=gain+hits*90+Math.min(34,p[k]-p[k+1])*7;
+    if(previous){
+     let delta=0,diff=0,coverage=0;
+     for(const v of [0,inner,-inner,inner*w,-inner*w]){
+      const u=k+v*4;
+      const dr=p[u]-p[u+1]-(previous[u]-previous[u+1]);
+      delta+=dr;diff+=Math.abs(previous[u+1]-p[u+1]);
+      if(dr>6)coverage++;
+     }
+     if(coverage&lt;4||delta&lt;51||diff&lt;90)continue;
+     let bg=0;
+     for(const v of ring){
+      const u=k+v*4;
+      if(Math.abs(previous[u+1]-p[u+1])&lt;24)bg++;
+     }
+     if(bg>=6&amp;&amp;p[k]-p[k+1]>=11&amp;&amp;p[k+1]-p[k+2]&lt;7){
+       score=1800+Math.min(180,delta)+bg*33+Math.min(diff,500)*.25;
+     }
+    }
+    if(score>best){best=score;out[0]={x:x/w,y:y/h,l:x-radius,t:y-radius,dx:2*radius,dy:2*radius}}
+   }
+  }
+  // Test the ball's interior against a surrounding ring at several sizes.
+  // A muted red ball against a blue wall may be much brighter than the old threshold.
+  let bestDisk=0,disk=null,blue=0,count=0;
+  for(let y=0;y&lt;h*.5;y+=12)for(let x=0;x&lt;w;x+=12){
+   const j=(y*w+x)*4;
+   count++;
+   if(p[j+2]-p[j]>50&amp;&amp;p[j+2]-p[j+1]>18)blue++;
+  }
+  if(blue>count*.18){
+  for(let y=Math.floor(h*.07);y&lt;h*.74;y+=3){
+   for(let x=16;x&lt;w-16;x+=3){
+    const k=4*(y*w+x),r=p[k],g=p[k+1],b=p[k+2];
+    if(r-g&lt;26||r-g>87||r-b&lt;9||g-b>11||g-b&lt; -28||r&lt;76||r>235)continue;
+    if(hoop&amp;&amp;Math.abs(x-hoop.x*w)&lt;19*s&amp;&amp;Math.abs(y-hoop.y*h)&lt;10*s)continue;
+    for(const nominal of [6,9,13]){
+     const radius=Math.max(3,Math.round(nominal*s)),d=Math.round(radius*1.38);
+     if(x&lt;d||x>=w-d||y&lt;d||y>=h-d)continue;
+     const inner=Math.round(radius*.62),m=Math.round(inner*.71),outer=Math.round(d*.71);
+     let warm=0,sum=0,cool=0,changes=0,hair=0;
+     for(const delta of [0,inner,-inner,inner*w,-inner*w,m*w+m,m*w-m,-m*w+m,-m*w-m]){
+      const i=k+4*delta,R=p[i],G=p[i+1],B=p[i+2],red=R-G;
+      if(red>19&amp;&amp;red&lt;92&amp;&amp;R-B>6&amp;&amp;G-B&lt;14&amp;&amp;G-B> -28){
+       warm++;sum+=Math.min(55,red);
+       if(previous&amp;&amp;red-previous[i]+previous[i+1]>12)changes++;
+      }
+     }
+     if(warm&lt;7)continue;
+     for(const offset of [d,-d,d*w,-d*w,outer*w+outer,outer*w-outer,-outer*w+outer,-outer*w-outer]){
+      const j=k+4*offset;
+      if(p[j]-p[j+1]&lt;16)cool++;
+      if(offset&lt; -d&amp;&amp;p[j+1]&lt;58)hair++;
+     }
+     if(cool&lt;5)continue;
+     const score=sum/9+cool*3+changes*1.2-hair*5;
+     if(score>bestDisk){bestDisk=score;disk={x:x/w,y:y/h,l:x-radius,t:y-radius,dx:2*radius,dy:2*radius}}
+    }
+   }
+  }
+  // The face/jersey false-positive rate is especially high in the player band.
+   if(bestDisk>=(disk&amp;&amp;disk.y>.28?68:62))out[0]=disk;
+   else if(out[0]&amp;&amp;out[0].y>.28)out[0]=null;
+  }
+  previous=p;
+  return out;
+ };
+}
+function makeDetector(){
+ const w=raw.width,h=raw.height;
+ return get('profile').value==='gym'?createGymDetector(w,h,refs,true):createDetector(w,h,!diagnostic());
+}
+const video=get('video'),canvas=get('screen'),ctx=canvas.getContext('2d');
+const raw=document.createElement('canvas'),pixels=raw.getContext('2d',{willReadFrequently:true});
+let url='',detect=null,processed=-1,boxes=[];
+const diagnostic=()=>get('review').checked;
+// References stay in memory. Carry over once only when explicitly requested.
+const refs=[null,null,null];
+const registration=createRegistration(refs),scan=createScan();
+let pan='WAIT';
+function stopScan(){
+ scan.cancel();registration.clear();
+ get('scan').textContent='회전 모의 탐색';
+ renderAxis();
+}
+function scanView(s,fresh=false){
+ if(fresh&amp;&amp;s!=='PAUSED'&amp;&amp;!axis.pending){
+  if(!motor.request(s==='TO_LEFT'?-90:90,5)){
+   scan.cancel();show('PAUSED');stopScan();hint('±90° 탐색 한계 도달 · 추가 이동 중지');return;
+  }
+ }
+ show(s);
+ if(!scan.active){
+  stopScan();
+  hint(refs[1]&amp;&amp;refs[2]?'등록 완료 · 모의 탐색 정지':'탐색 시간 초과 · 정지 유지');
+ }else hint(scan.waiting?'후보 발견 · 정지 후 확인 중':'모의 탐색 · 영상 자체는 움직이지 않습니다.');
+}
+get('scan').onclick=()=>{
+ if(matchArmed||axis.current===null||axis.pending&amp;&amp;!scan.active)return;
+ if(scan.active){stopScan();stop();hint('모의 탐색 정지');return}
+ if(refs[1]&amp;&amp;refs[2]){hint('양쪽 등록 완료 · 검출만을 끄면 공수 전환을 시험할 수 있습니다.');return}
+ if(video.paused){hint('영상을 재생한 다음 눌러주세요.');return}
+ if(get('profile').value!=='gym'){hint('자동 탐색 모드를 선택하세요.');return}
+ disarmMatch();
+ get('review').checked=false;
+ document.querySelector('nav').hidden=false;get('log').hidden=false;
+ run('PAUSED',performance.now());
+ scan.start(refs,performance.now(),boxes.candidate);
+ get('scan').textContent='탐색 정지';
+ renderAxis();
+ scanView(scan.tick(performance.now()));
+};
+let picking=0,zoom=null,points=[];
+const sideName=i=>i===1?'왼쪽':'오른쪽';
+function hint(text){get('hint').textContent=text}
+function refreshSlots(){
+ for(const i of [1,2]){
+  const r=refs[i];
+  const label=r?Math.round(r.target*100)+'%':'';
+  get('side'+i).textContent=sideName(i)+(r?(r.auto?' 자동 ':' 수동 ')+label:' 등록');
+ }
+ get('cancel').hidden=!picking;
+ for(const id of ['scan','play','back','next','seek','size','review','profile','save','marks','side1','side2','clear'])
+  get(id).disabled=!!picking||(id==='scan'&amp;&amp;!!axis.pending&amp;&amp;!scan.active);
+}
+function endPick(){
+ picking=0;zoom=null;points=[];refreshSlots();
+}
+function layout(){
+ const box=canvas.getBoundingClientRect();
+ const scale=Math.min(box.width/raw.width,box.height/raw.height);
+ return {scale,x:box.left+(box.width-raw.width*scale)/2,y:box.top+(box.height-raw.height*scale)/2};
+}
+function paintPick(){
+ const w=raw.width,h=raw.height;
+ if(!zoom){ctx.drawImage(raw,0,0);return}
+ const {x,y,z}=zoom;
+ ctx.drawImage(raw,x,y,w/z,h/z,0,0,w,h);
+ ctx.strokeStyle='#5af5d0';ctx.lineWidth=3;
+ if(points.length===2){
+  const [[l,t],[r,b]]=points;
+  ctx.strokeRect((l-x)*z,(t-y)*z,(r-l)*z,(b-t)*z);
+ }
+ for(const [a,b] of points){
+  ctx.beginPath();ctx.arc((a-x)*z,(b-y)*z,6,0,Math.PI*2);ctx.stroke();
+ }
+}
+function startPick(side){
+ if(processed&lt;0||video.seeking){hint('화면이 준비된 후 다시 누르세요.');return}
+ video.pause();stop();analyze();
+ get('profile').value='gym';get('review').checked=true;get('marks').checked=true;
+ changeMode();
+ picking=side;points=[];zoom=null;refreshSlots();paintPick();
+ hint(sideName(side)+' 경기용 골대의 백보드 중앙을 눌러 확대하세요.');
+}
+get('side1').onclick=()=>startPick(1);
+get('side2').onclick=()=>startPick(2);
+get('cancel').onclick=()=>{endPick();draw();hint('등록을 취소했습니다.')};
+get('clear').onclick=()=>{
+ stopScan();video.pause();refs[1]=refs[2]=null;endPick();get('review').checked=true;
+ endpoints[1]=endpoints[2]=null;
+ changeMode();hint('등록 초기화 완료 · 재생하면 자동 탐색합니다.');
+};
+canvas.onclick=e=>{
+ if(!picking)return;
+ const w=raw.width,h=raw.height,area=layout();
+ const a=(e.clientX-area.x)/area.scale,b=(e.clientY-area.y)/area.scale;
+ if(a&lt;0||a>=w||b&lt;0||b>=h)return;
+ if(!zoom){
+  const z=3;
+  zoom={x:Math.max(0,Math.min(w-w/z,a-w/(2*z))),y:Math.max(0,Math.min(h-h/z,b-h/(2*z))),z};
+  paintPick();hint('1/3 · 백보드 바깥 테두리의 왼쪽 위를 누르세요.');return;
+ }
+ points.push([zoom.x+a/zoom.z,zoom.y+b/zoom.z]);
+ paintPick();
+ if(points.length===1){hint('2/3 · 백보드 바깥 테두리의 오른쪽 아래를 누르세요.');return}
+ if(points.length===2){hint('3/3 · 그물 위 림의 중심을 누르세요.');return}
+ try{
+  const data=pixels.getImageData(0,0,w,h).data;
+  const ref=learnHoop(data,w,h,points);
+  const trial=refs.slice();trial[picking]=ref;
+  const result=createGymDetector(w,h,trial)(data)[picking];
+  if(!result||result.estimated||Math.abs(result.x-ref.target)>.025||Math.abs(result.y*h-points[2][1])>ref.dy*h*.25)
+   throw Error('림이 불분명하거나 반대쪽과 너무 비슷합니다. 다른 장면에서 다시 지정하세요.');
+  ref.target=result.x;
+  refs[picking]=ref;
+  const label=sideName(picking);
+  endPick();resetDetector();analyze();
+  hint(label+' 저장 완료 · '+(refs[1]&amp;&amp;refs[2]?'양쪽 등록됨. 재생해 확인하세요.':'다른 쪽이 보이는 시점으로 이동하세요.'));
+ }catch(err){points=[];paintPick();hint(err.message+' 1/3 · 백보드 왼쪽 위부터 다시 누르세요.')}
+};
+
+function time(t){
+ return Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0');
+}
+function resetDetector(){
+ if(!video.videoWidth||!video.videoHeight)return;
+ const scale=Math.min(1,Number(get('size').value)/Math.max(video.videoWidth,video.videoHeight));
+ canvas.width=raw.width=Math.round(video.videoWidth*scale);
+ canvas.height=raw.height=Math.round(video.videoHeight*scale);
+ detect=makeDetector();
+ processed=-1;
+}
+function draw(){
+ if(processed&lt;0)return;
+ if(picking){paintPick();return}
+ const w=raw.width,h=raw.height,unit=Math.max(1,w/640);
+ ctx.drawImage(raw,0,0);
+ get('clock').textContent=time(processed);
+ get('seek').value=processed;
+ const pos=b=>Math.round(b.x*100)+','+Math.round(b.y*100)+'%';
+ get('ballStatus').textContent='공 '+(boxes[0]?pos(boxes[0]):'검출 없음');
+ const rims=boxes.slice(1).filter(Boolean);
+ get('rimStatus').textContent='림 '+(rims.length?rims.map(b=>(b.side?sideName(b.side):'후보')+(b.tentative?' 후보 ':b.estimated?' 추정 ':' ')+pos(b)).join(' / '):'검출 없음');
+ if(!get('marks').checked)return;
+ ctx.lineWidth=2*unit;
+ ctx.font='bold '+Math.round(14*unit)+'px system-ui';
+ boxes.forEach((b,i)=>{
+  if(!b)return;
+  const color=b.tentative?'#8ac8ff':b.estimated?'#efadff':i?'#54ffe1':'#ffd440',pad=2*unit;
+  ctx.strokeStyle=color;
+  if(b.board){
+   const q=b.board;
+   ctx.strokeRect(q.l,q.t,q.dx,q.dy);
+  }
+  ctx.strokeRect(b.l-pad,b.t-pad,b.dx+2*pad,b.dy+2*pad);
+  const label=b.side?sideName(b.side)+(b.tentative?' 후보':b.estimated?' 추정':' 림'):i?'후보':'공';
+  const tw=ctx.measureText(label).width+12*unit;
+  const origin=b.board||b;
+  const x=Math.min(w-tw,origin.l),y=origin.t>25*unit?origin.t-24*unit:b.t+b.dy+4*unit;
+  ctx.fillStyle=color;ctx.fillRect(x,y,tw,20*unit);
+  ctx.fillStyle='#091720';ctx.fillText(label,x+6*unit,y+15*unit);
+ });
+}
+function analyze(){
+ if(!detect||video.seeking||video.readyState&lt;2||processed===video.currentTime)return;
+ const w=raw.width,h=raw.height;
+ pixels.drawImage(video,0,0,w,h);
+ const data=pixels.getImageData(0,0,w,h).data;
+ boxes=detect(data);
+ if(!video.paused&amp;&amp;!picking&amp;&amp;get('profile').value==='gym'){
+  // A video alone supplies no physical motor angle. Only latch simulated
+  // limits after a scan has settled; never register in-flight frames.
+  const candidate=scan.active&amp;&amp;(axis.pending||boxes.candidate?.side!==scan.target)?null:boxes.candidate;
+  const note=registration.observe(data,w,h,candidate,video.currentTime*1000);
+  if(note){
+   refreshSlots();
+   hint(sideName(boxes.candidate.side)+(note==='registered'?' 자동 등록':' 기준 영상 개선')+
+     (refs[1]&amp;&amp;refs[2]?' · 양쪽 등록 완료':' · 반대쪽 대기'));
+  }
+ }
+ processed=video.currentTime;draw();
+ if(!diagnostic()&amp;&amp;!video.paused){
+  if(scan.active){scanView(scan.observe(refs,boxes.candidate,performance.now()),true);return}
+  if(!matchArmed||axis.pending)return;
+  // During a move no frame can dispatch another relative command.
+  // Only the completed target changes the side used for the next decision.
+  const state=run('FRAME',performance.now(),boxes[0]?.x??-1,-1,-1);
+  show(state);
+  const goal=state==='TO_LEFT'?1:state==='TO_RIGHT'?2:0;
+  if(goal&amp;&amp;!motor.request(endpoints[goal],undefined,()=>{
+   if(matchArmed)show(run(goal===1?'LEFT':'RIGHT',performance.now()));
+  }))disarmMatch();
+ }
+}
+function changeMode(){
+ stopScan();
+ disarmMatch();
+ document.querySelector('nav').hidden=diagnostic();
+ get('log').hidden=diagnostic();
+ if(diagnostic()){
+  get('state').textContent='검출 점검';
+  get('cmd').textContent='회전 판단 꺼짐';
+ }
+ resetDetector();analyze();
+}
+function stop(){
+ stopScan();
+ disarmMatch();
+ get('play').textContent='재생';
+}
+function play(){
+ video.playbackRate=Number(get('speed').value);
+ video.play().then(()=>{
+  get('play').textContent='일시정지';
+ }).catch(stop);
+}
+function seek(t){
+ if(!Number.isFinite(video.duration))return;
+ video.pause();stop();
+ processed=-1;
+ detect=makeDetector();
+ video.currentTime=Math.max(0,Math.min(video.duration,t));
+}
+get('seek').oninput=e=>seek(Number(e.target.value));
+get('back').onclick=()=>seek(video.currentTime-.1);
+get('next').onclick=()=>seek(video.currentTime+.1);
+get('review').onchange=changeMode;
+get('marks').onchange=draw;
+get('profile').onchange=changeMode;
+get('size').onchange=changeMode;
+get('speed').onchange=e=>video.playbackRate=Number(e.target.value);
+get('play').onclick=()=>video.paused?play():video.pause();
+get('save').onclick=()=>{
+ video.pause();analyze();
+ if(processed&lt;0||video.seeking)return;
+ const shot=document.createElement('canvas');
+ shot.width=canvas.width;shot.height=canvas.height+42;
+ const c=shot.getContext('2d');c.drawImage(canvas,0,0);
+ c.fillStyle='#091720';c.fillRect(0,canvas.height,shot.width,42);
+ c.fillStyle='white';c.font='16px system-ui';
+ c.fillText([time(processed),get('profile').value,raw.width+'×'+raw.height,get('ballStatus').textContent,get('rimStatus').textContent].join('   '),10,canvas.height+27,shot.width-20);
+ const link=document.createElement('a');link.download='CourtCam-'+Math.round(processed*1000)+'.jpg';
+ link.href=shot.toDataURL('image/jpeg',.96);
+ document.body.appendChild(link);link.click();link.remove();
+};
+video.onpause=()=>{if(url){stop();analyze()}};
+video.onended=stop;
+video.onseeked=video.onloadeddata=analyze;
+video.onerror=()=>{if(url){endPick();stop();get('state').textContent='영상 재생 불가'}};
+get('mode').onclick=()=>location.reload();
+get('file').onchange=e=>{
+ const file=e.target.files[0];if(!file)return;
+ video.pause();
+ const carry=get('keep').checked &amp;&amp; (refs[1]||refs[2]);
+ const aspect=raw.width/raw.height;
+ get('keep').checked=false;
+ if(!carry){refs[1]=refs[2]=null;endpoints[1]=endpoints[2]=null;}
+ endPick();hint(carry?'이전 영상의 골대 유지 · 같은 위치와 줌인지 확인하세요.':'재생 중 양쪽 골대를 자동으로 찾습니다.');
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(file);processed=-1;detect=null;stop();
+ document.querySelector('svg').style.display='none';
+ canvas.hidden=false;canvas.style.display='block';get('play').hidden=false;
+ get('tools').hidden=false;
+ get('review').checked=true;
+ get('ballStatus').textContent=get('rimStatus').textContent='';
+ canvas.width=1;canvas.height=1;
+ video.onloadedmetadata=()=>{
+  if(carry&amp;&amp;Math.abs(aspect-video.videoWidth/video.videoHeight)>.025){
+   refs[1]=refs[2]=null;endpoints[1]=endpoints[2]=null;refreshSlots();hint('화면 비율이 달라 다시 등록해야 합니다.');
+  }
+  get('seek').max=video.duration;changeMode();
+ };
+ video.src=url;play();
+};
+configureAxis();
+setInterval(()=>{
+ if(url){
+  if(!video.paused){
+   if(scan.active)scanView(scan.tick(performance.now()));
+   analyze();
+  }
+  return;
+ }
+ const [x,y,r]=demoFrame(step++);
+ get('ball').setAttribute('cx',640*x);get('ball').setAttribute('cy',310*y);
+ get('rim').setAttribute('transform','translate('+640*r+' 88)');
+ show(run('FRAME',performance.now(),x,r&lt;.5?r:-1,r>.5?r:-1));
+},100);
+&lt;/script>&lt;script>
+// The shared analysis page uses the same video element for clips and camera frames.
+const cameraButton = get('liveCamera');
+const mediaPicker = get('file');
+const selectClip = mediaPicker.onchange;
+cameraButton.textContent = '실시간 카메라';
+let cameraStream = null;
+let cameraStarting = false;
+let cameraRequest = 0;
+
+function releaseCamera() {
+ ++cameraRequest;
+ cameraStarting = false;
+ cameraButton.textContent = '실시간 카메라';
+ cameraButton.disabled = false;
+ if (!cameraStream) return false;
+ video.pause();
+ stop();
+ cameraStream.getTracks().forEach(track => track.stop());
+ cameraStream = null;
+ video.srcObject = null;
+ url = '';
+ detect = null;
+ processed = -1;
+ boxes = [];
+ canvas.hidden = true;
+ canvas.style.display = '';
+ get('tools').hidden = get('play').hidden = true;
+ document.querySelector('svg').style.display = '';
+ for (const id of ['seek', 'back', 'next', 'speed', 'save']) get(id).hidden = false;
+ return true;
+}
+
+mediaPicker.onchange = event => {
+ if (event.target.files[0]) releaseCamera();
+ selectClip(event);
+ mediaPicker.value = '';
+};
+
+cameraButton.onclick = async () => {
+ if (cameraStream || cameraStarting) {
+  releaseCamera();
+  return;
+ }
+ if (!navigator.mediaDevices?.getUserMedia) {
+  get('state').textContent = '이 브라우저에서 카메라 권한을 사용할 수 없습니다.';
+  return;
+ }
+ const request = ++cameraRequest;
+ cameraStarting = true;
+ cameraButton.textContent = '카메라 연결 취소';
+ try {
+  const stream = await navigator.mediaDevices.getUserMedia({
+   audio: false,
+   video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  if (request !== cameraRequest || document.hidden) {
+   stream.getTracks().forEach(track => track.stop());
+   return;
+  }
+  video.pause();
+  stop();
+  if (url) URL.revokeObjectURL(url);
+  cameraStream = stream;
+  url = 'live-camera';
+  detect = null;
+  processed = -1;
+  boxes = [];
+  refs[1] = refs[2] = null;
+  endpoints[1] = endpoints[2] = null;
+  renderAxis();
+  endPick();
+  get('review').checked = true;
+  get('keep').checked = false;
+  get('tools').hidden = get('play').hidden = false;
+  for (const id of ['seek', 'back', 'next', 'speed', 'save']) get(id).hidden = true;
+  get('speed').value = '1';
+  get('ballStatus').textContent = get('rimStatus').textContent = '';
+  canvas.hidden = false;
+  canvas.style.display = 'block';
+  document.querySelector('svg').style.display = 'none';
+  video.onloadedmetadata = changeMode;
+  video.removeAttribute('src');
+  video.srcObject = stream;
+  await video.play();
+  if (request !== cameraRequest) return;
+  cameraButton.textContent = '카메라 종료';
+  get('play').textContent = '일시정지';
+  hint('카메라를 천천히 돌리면 양쪽 골대를 자동으로 찾습니다.');
+ } catch (error) {
+  if (request !== cameraRequest) return;
+  releaseCamera();
+  get('state').textContent = error.name === 'NotAllowedError'
+   ? '카메라 권한을 허용한 뒤 다시 시도하세요.'
+   : '카메라를 열 수 없습니다.';
+ } finally {
+  if (request === cameraRequest) cameraStarting = false;
+ }
+};
+
+function suspendAnalysis() {
+ if (releaseCamera()) return;
+ if (url) video.pause();
+ stop();
+}
+document.addEventListener('visibilitychange', () => {
+ if (document.hidden &amp;&amp; !cameraStarting) suspendAnalysis();
+});
+window.addEventListener('pagehide', suspendAnalysis);
+&lt;/script>&lt;/html>
+</textarea>
+</html>
